@@ -12,9 +12,10 @@ import random
 import re
 import subprocess
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import parse_qs, quote_plus, unquote, urlencode, urljoin, urlparse
 
@@ -55,23 +56,23 @@ DIRECT_REPOST_NO_UNUSED_CANDIDATES = 2
 DIRECT_REPOST_QUERIES = [
     (
         "ai",
-        'site:linkedin.com/posts ("artificial intelligence" OR AI OR GenAI OR LLM) (launch OR product OR funding OR finance OR technology)',
+        'site:linkedin.com/posts ("artificial intelligence" OR AI OR GenAI OR LLM) (launches OR unveils OR raises OR funding OR announces OR releases OR earnings OR IPO OR acquisition OR regulation OR banks OR markets)',
+    ),
+    (
+        "ai-finance",
+        'site:linkedin.com/posts (AI OR "artificial intelligence" OR GenAI OR LLM) (markets OR banks OR investors OR earnings OR funding OR IPO OR acquisition OR inflation OR "central bank")',
     ),
     (
         "finance",
-        'site:linkedin.com/posts (finance OR fintech OR markets OR banking) (AI OR technology OR startup)',
-    ),
-    (
-        "tech",
-        'site:linkedin.com/posts (technology OR startup OR software OR semiconductor OR cloud) (AI OR finance)',
+        'site:linkedin.com/posts (finance OR fintech OR banking OR markets) (AI OR GenAI OR LLM OR fintech)',
     ),
     (
         "funding",
-        'site:linkedin.com/posts (funding OR raised OR valuation OR series OR round) (AI OR fintech OR technology)',
+        'site:linkedin.com/posts (funding OR raised OR valuation OR "series A" OR "series B" OR "series C") (AI OR fintech OR GenAI)',
     ),
     (
         "earnings",
-        'site:linkedin.com/posts (earnings OR revenue OR IPO OR market cap OR quarterly) (AI OR technology OR finance)',
+        'site:linkedin.com/posts (earnings OR revenue OR IPO OR "market cap" OR quarterly) (AI OR fintech OR banks)',
     ),
 ]
 
@@ -159,23 +160,58 @@ FINANCE_KEYWORDS = (
 NEWS_EVENT_KEYWORDS = (
     "announces",
     "announced",
+    "announce",
     "launches",
     "launch",
     "rollout",
     "release",
+    "releases",
+    "unveiled",
+    "unveils",
+    "debuts",
+    "expands",
     "agreement",
     "partnership",
     "acquires",
     "acquisition",
     "merger",
+    "takeover",
     "funding",
     "raises",
+    "raised",
     "policy",
     "regulation",
     "investigation",
+    "probe",
     "approval",
+    "approves",
     "earnings",
     "ipo",
+    "cuts",
+    "hikes",
+    "beats",
+    "misses",
+    "soars",
+    "plunges",
+    "surges",
+    "tops",
+    "blocks",
+    "sues",
+    "settles",
+    "halts",
+    "delays",
+    "invests",
+    "prices",
+    "bids",
+    "files",
+    "valued",
+    "reports",
+    "results",
+    "warns",
+    "layoffs",
+    "delisting",
+    "goes public",
+    "interest rate",
 )
 
 MARKET_RECAP_PATTERNS = (
@@ -296,6 +332,7 @@ NON_NEWS_ROUNDUP_SIGNAL_TERMS = (
     "daily recap",
     "market digest",
     "news digest",
+    "daily digest",
     "market briefing",
     "daily briefing",
     "market summary",
@@ -321,9 +358,190 @@ NON_NEWS_ROUNDUP_SIGNAL_TERMS = (
     "trading alerts",
     "market outlook",
     "stock outlook",
+    "this week in",
+    "this day in",
+    "in case you missed",
+    "top stories",
+    "in the news",
+    "week in review",
+    "top takeaways",
+    "key takeaways",
+    "things to know",
+    "things to watch",
+    "what happened",
+    "headlines of the day",
+    "news of the day",
+    "month in review",
+    "year in review",
+    "a look back",
+    "best of",
 )
 
 STRICT_REPOST_TOPICS = ("ai", "ai-finance", "finance")
+
+NON_ASCII_SCRIPT_THRESHOLD = 0.15
+
+# Foreign words that essentially never appear in English news titles.
+# One hit rejects the text.
+FOREIGN_DISTINCTIVE_WORDS = frozenset(
+    {
+        # Italian
+        "rallenta",
+        "sicurezza",
+        "azienda",
+        "aziende",
+        "mercato",
+        "azioni",
+        "titoli",
+        "investimenti",
+        "crescita",
+        "riduzione",
+        "aumento",
+        "quando",
+        "perche",
+        "questa",
+        "questo",
+        "senza",
+        "durante",
+        "mentre",
+        "quindi",
+        "anunciato",
+        # Spanish
+        "tambien",
+        "porque",
+        "hacia",
+        "entre",
+        "pero",
+        "muy",
+        "hasta",
+        "desde",
+        "estos",
+        "estas",
+        "mercados",
+        "empresas",
+        "millones",
+        "ganancias",
+        "trimestre",
+        "acuerdo",
+        "anuncia",
+        "anuncio",
+        "suben",
+        "bajan",
+        "inversion",
+        "crecimiento",
+        "presenta",
+        "presentan",
+        "nuevo",
+        "nueva",
+        "nuevas",
+        "funciones",
+        "desarrolladores",
+        "desarrollo",
+        "comunicado",
+        "banco",
+        "sectores",
+        "financiera",
+        "financieros",
+        "financieras",
+        "inversiones",
+        "regulacion",
+        "beneficios",
+        "bolsa",
+        "accion",
+        # French
+        "aussi",
+        "lorsque",
+        "parce",
+        "depuis",
+        "avec",
+        "dans",
+        "cette",
+        "sont",
+        "chez",
+        "donc",
+        "bourse",
+        "hausse",
+        "baisse",
+        "chiffres",
+        "entreprises",
+        "croissance",
+        "annonce",
+        "marche",
+        # German
+        "auch",
+        "nicht",
+        "werden",
+        "wird",
+        "sind",
+        "zwischen",
+        "gegen",
+        "diese",
+        "dieses",
+        "kann",
+        "keine",
+        "kein",
+        "aber",
+        "schon",
+        "und",
+        "aktienmarkt",
+        "steigt",
+        "weiter",
+        "wirtschaft",
+        "unternehmen",
+        "gewinn",
+        "umsatz",
+        "milliarden",
+        # Portuguese
+        "depois",
+        "agora",
+        "lucro",
+        "receita",
+        "crescimento",
+        "queda",
+        "anuncia",
+        "uma",
+        "apresenta",
+        "desenvolvedores",
+    }
+)
+
+# Short foreign function words with some English collision risk.
+# Two or more hits reject the text; a single hit does not.
+FOREIGN_AMBIGUOUS_WORDS = frozenset(
+    {
+        "la",
+        "el",
+        "los",
+        "las",
+        "que",
+        "une",
+        "des",
+        "les",
+        "die",
+        "der",
+        "das",
+        "est",
+        "por",
+        "con",
+        "para",
+        "una",
+        "em",
+        "un",
+        "le",
+        "de",
+    }
+)
+
+# Long distinctive words also matched as substrings so URL-compound words
+# like decoded "inclusiónfinanciera" (slug, no spaces) are still caught.
+# Kept to >= 8 chars so short German/English lookalikes (e.g. "und") never
+# match inside English words. "presenta" is excluded because it is a
+# substring of English "presentation(s)" (earnings presentation, ...).
+FOREIGN_DISTINCTIVE_SUBSTRINGS = frozenset(
+    word
+    for word in FOREIGN_DISTINCTIVE_WORDS
+    if len(word) >= 8 and word != "presenta"
+)
 
 TAG_RE = re.compile(r"<[^>]+>")
 SPACE_RE = re.compile(r"\s+")
@@ -442,14 +660,12 @@ def log(level: str, message: str) -> None:
     print(f"[{timestamp}] [{level}] {message}")
 
 
-def biweekly_window_key(now_utc: datetime) -> str:
-    iso_year, iso_week, _ = now_utc.isocalendar()
-    biweek = (iso_week + 1) // 2
-    return f"{iso_year}-B{biweek}"
+def monthly_window_key(now_utc: datetime) -> str:
+    return f"{now_utc.year}-M{now_utc.month:02d}"
 
 
-def weekly_random_run_days(seed_material: str, now_utc: datetime) -> list[int]:
-    window_key = biweekly_window_key(now_utc)
+def monthly_random_run_days(seed_material: str, now_utc: datetime) -> list[int]:
+    window_key = monthly_window_key(now_utc)
     digest = hashlib.sha256(f"{seed_material}:{window_key}".encode("utf-8")).hexdigest()
     rng = random.Random(int(digest[:16], 16))
     return sorted(rng.sample(list(range(7)), 1))
@@ -473,6 +689,99 @@ def write_post_window_marker(marker_file: str, window_key: str) -> None:
             fh.write(window_key + "\n")
     except OSError as exc:
         log("WARN", f"Failed to write post-window marker '{marker_file}': {exc}")
+
+
+WINDOW_KEY_RE = re.compile(r"^\d{4}-M\d{2}$")
+
+
+def normalize_post_window_marker(marker_key: Optional[str]) -> Optional[str]:
+    """Ignore legacy pre-monthly marker formats (e.g. '2026-B20')."""
+    if not marker_key:
+        return None
+    if not WINDOW_KEY_RE.match(marker_key):
+        log("INFO", f"Ignoring legacy post-window marker '{marker_key}' (pre-monthly format).")
+        return None
+    return marker_key
+
+
+def parse_post_not_before_env() -> Optional[date]:
+    raw_value = os.getenv("POST_NOT_BEFORE", "").strip()
+    if not raw_value:
+        return None
+    try:
+        return datetime.strptime(raw_value, "%Y-%m-%d").date()
+    except ValueError:
+        log("WARN", f"Invalid POST_NOT_BEFORE='{raw_value}'; expected YYYY-MM-DD. Ignoring.")
+        return None
+
+
+def schedule_gate_decision(
+    now_utc: datetime,
+    seed_material: str,
+    marker_key: Optional[str],
+    retry_window_days: int,
+    not_before: Optional[date] = None,
+) -> bool:
+    """Decide whether a scheduled run should attempt a post; logs the decision.
+
+    Guarantees at most one post per monthly window:
+    - the current window must not already have a marker
+    - retries never cross a month boundary
+    - POST_NOT_BEFORE floors the first post (and fires exactly on that date)
+    - a legacy (pre-monthly) marker is ignored rather than trusted
+    """
+    marker_key = normalize_post_window_marker(marker_key)
+    current_window_key = monthly_window_key(now_utc)
+    selected_days = monthly_random_run_days(seed_material, now_utc)
+    today = now_utc.weekday()
+    selected_day_labels = ", ".join(WEEKDAY_NAMES[day] for day in selected_days)
+    log(
+        "INFO",
+        f"Monthly random schedule day: {selected_day_labels} | "
+        f"today={WEEKDAY_NAMES[today]} | window={current_window_key}",
+    )
+
+    if not_before and now_utc.date() < not_before:
+        log("INFO", f"Waiting for POST_NOT_BEFORE={not_before.isoformat()}; skipping.")
+        return False
+
+    if marker_key and marker_key == current_window_key:
+        log("INFO", f"Window {current_window_key} already posted; skipping.")
+        return False
+
+    if not_before and now_utc.date() == not_before:
+        log(
+            "INFO",
+            f"POST_NOT_BEFORE kickoff day ({not_before.isoformat()}); attempting post.",
+        )
+        return True
+
+    if today in selected_days:
+        return True
+
+    if retry_window_days > 0 and selected_days:
+        first_day = selected_days[0]
+        days_since_selected = (today - first_day) % 7
+        if 1 <= days_since_selected <= retry_window_days:
+            retry_origin = now_utc - timedelta(days=days_since_selected)
+            if monthly_window_key(retry_origin) != current_window_key:
+                log(
+                    "INFO",
+                    f"Retry day ({days_since_selected}d after selected day) belongs to a "
+                    "previous monthly window; skipping.",
+                )
+                return False
+            log(
+                "INFO",
+                f"Retry window active ({days_since_selected}d after first day); "
+                f"no post recorded this window — allowing run.",
+            )
+            return True
+        log("INFO", "Today is not in the selected day or retry window; skipping.")
+        return False
+
+    log("INFO", "Today is not one of this month's selected random run days; skipping.")
+    return False
 
 
 def parse_positive_int_env(name: str, default_value: int) -> int:
@@ -964,26 +1273,53 @@ def rank_parent_urn_candidates(
     return [urn for urn, _ in ranked_items]
 
 
-def discover_parent_urn_candidates_from_page(post_url: str) -> list[str]:
+def extract_page_text_from_html(html_body: str) -> str:
+    """Extract post text (og/meta description + title) from a fetched LinkedIn page."""
+    parts: list[str] = []
+    for pattern in (
+        r'<meta property="og:description" content="([^"]*)"',
+        r'<meta name="description" content="([^"]*)"',
+        r"<title[^>]*>([^<]*)</title>",
+    ):
+        match = re.search(pattern, html_body, re.IGNORECASE)
+        if match:
+            text = html.unescape(match.group(1)).strip()
+            if text and text not in parts:
+                parts.append(text)
+    return clean_text(" ".join(parts))
+
+
+def discover_parent_urn_candidates_from_page(post_url: str) -> tuple[list[str], str]:
+    """Fetch the post page; returns (parent URN candidates, extracted page text)."""
     headers = {"User-Agent": "Mozilla/5.0 (compatible; linkedin-ai-finance-reposter/1.0)"}
     activity_id = extract_activity_id_from_linkedin_post_url(post_url)
     try:
         response = requests.get(post_url, timeout=REQUEST_TIMEOUT, headers=headers)
         response.raise_for_status()
     except requests.RequestException:
-        return []
+        return [], ""
 
     html_body = response.text
+    page_text = extract_page_text_from_html(html_body)
     urn_matches = re.findall(r"urn:li:(?:share|ugcPost):\d+", html_body)
     if not urn_matches:
-        return []
+        return [], page_text
 
     urn_counts: dict[str, int] = {}
     for urn in urn_matches:
         urn_counts[urn] = urn_counts.get(urn, 0) + 1
 
     ranked = rank_parent_urn_candidates(urn_counts, activity_id)
-    return ranked[:8]
+    return ranked[:8], page_text
+
+
+def is_non_english_linkedin_locale(url: str) -> bool:
+    """True for country-locale LinkedIn hosts (es.linkedin.com, br.linkedin.com, ...)."""
+    host = (urlparse(url).hostname or "").lower()
+    if not host.endswith(".linkedin.com"):
+        return False
+    subdomain = host[: -len(".linkedin.com")]
+    return bool(subdomain) and subdomain != "www"
 
 
 def build_title_from_linkedin_post_url(post_url: str) -> str:
@@ -992,7 +1328,7 @@ def build_title_from_linkedin_post_url(post_url: str) -> str:
     if not slug_match:
         return "Trending LinkedIn post"
 
-    slug = slug_match.group(1)
+    slug = unquote(slug_match.group(1))
     cleaned = re.sub(r"-activity-\d+.*$", "", slug)
     cleaned = cleaned.replace("_", " ")
     cleaned = re.sub(r"[-]+", " ", cleaned)
@@ -1112,6 +1448,9 @@ def fetch_linkedin_repost_candidates(max_items_per_query: int = DIRECT_REPOST_RE
             lower_target = target_url.lower()
             if "linkedin.com/posts/" not in lower_target and "linkedin.com/feed/update/" not in lower_target:
                 continue
+            if is_non_english_linkedin_locale(target_url):
+                log("INFO", f"Skipping non-English locale URL: {urlparse(target_url).hostname}")
+                continue
 
             parent_urn_candidates = extract_parent_urn_candidates_from_url(target_url)
             if not parent_urn_candidates:
@@ -1132,8 +1471,10 @@ def fetch_linkedin_repost_candidates(max_items_per_query: int = DIRECT_REPOST_RE
             if is_job_or_career_post(title):
                 log("INFO", f"Skipping job/career candidate: title='{title}'")
                 continue
+            if not is_probably_english(title):
+                log("INFO", f"Skipping non-English candidate: title='{title}'")
+                continue
 
-            combined_text = f"{title} {query_text}".lower()
             title_text = f" {clean_text(title).lower()} "
             topic, keyword_points = detect_topic(title_text)
             if topic not in STRICT_REPOST_TOPICS:
@@ -1149,7 +1490,7 @@ def fetch_linkedin_repost_candidates(max_items_per_query: int = DIRECT_REPOST_RE
 
             score = (
                 float(keyword_points)
-                + topical_relevance_points(combined_text)
+                + topical_relevance_points(title_text)
                 + max(0.0, 36.0 - float(rank))
                 + 18.0
             )
@@ -1178,7 +1519,12 @@ def fetch_linkedin_repost_candidates(max_items_per_query: int = DIRECT_REPOST_RE
 
     fallback_candidates: list[RepostCandidate] = []
     for index, post_url in enumerate(FALLBACK_LINKEDIN_POST_URLS):
+        if is_non_english_linkedin_locale(post_url):
+            continue
         title = build_title_from_linkedin_post_url(post_url)
+        if not is_probably_english(title):
+            log("INFO", f"Skipping non-English fallback candidate: title='{title}'")
+            continue
         topic, _ = detect_topic(title.lower())
         if topic == "general":
             topic = "ai-finance"
@@ -1224,6 +1570,36 @@ def keyword_hit_count(text: str, keywords: tuple[str, ...]) -> int:
         if re.search(pattern, lower_text):
             hit_total += 1
     return hit_total
+
+
+def _fold_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def is_probably_english(text: str) -> bool:
+    """Heuristic English-only check for candidate titles and page text.
+
+    Rejects text that is mostly non-Latin/non-ASCII script (Hindi, Arabic,
+    CJK, Cyrillic, ...), contains a distinctive foreign word, or contains
+    two or more ambiguous foreign function words. Accented Latin text is
+    accent-folded before the word checks so 'también' matches 'tambien'.
+    """
+    letters = [ch for ch in text if ch.isalpha()]
+    if letters:
+        non_ascii = sum(1 for ch in letters if ord(ch) > 127)
+        if non_ascii / len(letters) > NON_ASCII_SCRIPT_THRESHOLD:
+            return False
+    folded = _fold_accents(text).lower()
+    words = re.findall(r"[a-zA-Z']+", folded)
+    if any(word in FOREIGN_DISTINCTIVE_WORDS for word in words):
+        return False
+    if any(marker in folded for marker in FOREIGN_DISTINCTIVE_SUBSTRINGS):
+        return False
+    ambiguous_hits = sum(1 for word in words if word in FOREIGN_AMBIGUOUS_WORDS)
+    if ambiguous_hits >= 2:
+        return False
+    return True
 
 
 def contains_blocklisted_terms(text: str) -> bool:
@@ -1313,6 +1689,8 @@ def fetch_rss_candidates(source_name: str, feed_url: str, max_items: int = 20) -
             continue
         if contains_blocklisted_terms(f"{title} {summary_hint}"):
             continue
+        if not is_probably_english(title):
+            continue
         if source_name.startswith("Google News"):
             link = extract_google_news_target(link)
 
@@ -1377,6 +1755,8 @@ def fetch_hn_candidates(max_stories: int = 60) -> list[ArticleCandidate]:
         if not title:
             continue
         if contains_blocklisted_terms(title):
+            continue
+        if not is_probably_english(title):
             continue
 
         url = item.get("url") or f"https://news.ycombinator.com/item?id={story_id}"
@@ -1530,6 +1910,46 @@ def prioritize_repost_candidates_for_run(candidates: list[RepostCandidate]) -> l
         ordered = rotated_pool + ordered[pool_size:]
     log("INFO", f"Applied top-candidate rotation (pool={pool_size}, offset={offset}) for run_id={run_id}.")
     return ordered
+
+
+def apply_topic_tier(candidates: list[RepostCandidate]) -> list[RepostCandidate]:
+    """Keep true news-event posts; fall back to strong-topic posts only if none.
+
+    Tier 1: title contains at least one NEWS_EVENT_KEYWORDS hit (a real event).
+    Tier 2 (fallback only): strong topic match (keyword_points >= 18).
+    If nothing qualifies, the run is skipped entirely.
+    """
+    if not candidates:
+        return candidates
+
+    tier1: list[RepostCandidate] = []
+    tier2: list[RepostCandidate] = []
+    for candidate in candidates:
+        title_text = f" {clean_text(candidate.title).lower()} "
+        if keyword_hit_count(title_text, NEWS_EVENT_KEYWORDS) > 0:
+            tier1.append(candidate)
+            continue
+        _, keyword_points = detect_topic(title_text)
+        if keyword_points >= 18:
+            tier2.append(candidate)
+
+    if tier1:
+        if tier2:
+            log(
+                "INFO",
+                f"Topic tier filter: kept {len(tier1)} news-event candidate(s); "
+                f"dropped {len(tier2)} topic-only candidate(s).",
+            )
+        return tier1
+    if tier2:
+        log(
+            "INFO",
+            f"Topic tier filter: no news-event candidates; keeping {len(tier2)} "
+            "strong-topic candidate(s).",
+        )
+        return tier2
+    log("INFO", "Topic tier filter: no candidates met news-event or strong-topic thresholds.")
+    return []
 
 
 def append_clause(sentence: str, clause: str) -> str:
@@ -1824,7 +2244,13 @@ def publish_direct_repost(
     recent_urn_set = recent_parent_urn_window(history_urns, cooldown_posts)
     for candidate in candidates:
         commentary = build_direct_reshare_commentary(candidate)
-        discovered_parent_urns = discover_parent_urn_candidates_from_page(candidate.url)
+        discovered_parent_urns, page_text = discover_parent_urn_candidates_from_page(candidate.url)
+        if page_text and not is_probably_english(page_text):
+            log(
+                "INFO",
+                f"Skipping non-English parent post (page text): title='{candidate.title}'",
+            )
+            continue
         parent_urns = unique_preserve_order(discovered_parent_urns + candidate.parent_urn_candidates)
         if discovered_parent_urns:
             log(
@@ -2239,44 +2665,13 @@ def main() -> int:
             or os.getenv("GITHUB_REPOSITORY", "").strip()
             or "linkedin-ai-finance-reposter"
         )
-        selected_days = weekly_random_run_days(seed_material, now_utc)
-        today = now_utc.weekday()
-        current_window_key = biweekly_window_key(now_utc)
-        selected_day_labels = [WEEKDAY_NAMES[day] for day in selected_days]
-        log(
-            "INFO",
-            f"Biweekly random schedule days: {', '.join(selected_day_labels)} | "
-            f"today={WEEKDAY_NAMES[today]} | window={current_window_key}",
-        )
-        if today in selected_days:
-            marker_key = load_post_window_marker(post_window_marker_file)
-            if marker_key and marker_key == current_window_key:
-                log("INFO", f"Window {current_window_key} already posted; skipping.")
-                return 0
-            pass
-        elif retry_window_days > 0 and selected_days:
-            first_day = selected_days[0]
-            days_since_selected = (today - first_day) % 7
-            effective_retry_days = min(retry_window_days, 6 - first_day)
-            if 1 <= days_since_selected <= effective_retry_days:
-                marker_key = load_post_window_marker(post_window_marker_file)
-                if marker_key and marker_key == current_window_key:
-                    log(
-                        "INFO",
-                        f"Retry window active but window {current_window_key} already posted; skipping.",
-                    )
-                    return 0
-                log(
-                    "INFO",
-                    f"Retry window active ({days_since_selected}d after first day); "
-                    f"no post recorded this window — allowing run.",
-                )
-            else:
-                log("INFO", "Today is not in the selected day or retry window; skipping.")
-                return 0
-        else:
-            log("INFO", "Today is not one of this window's selected random run days; skipping.")
+        marker_key = load_post_window_marker(post_window_marker_file)
+        not_before = parse_post_not_before_env()
+        if not schedule_gate_decision(
+            now_utc, seed_material, marker_key, retry_window_days, not_before
+        ):
             return 0
+        current_window_key = monthly_window_key(now_utc)
 
     if direct_repost_only:
         log("INFO", "Direct repost mode enabled. Discovering public LinkedIn posts...")
@@ -2348,6 +2743,11 @@ def main() -> int:
                     article_cooldown_posts,
                 )
             log("WARN", "Skipping this run because fallback mode is disabled.")
+            return 0
+
+        repost_candidates = apply_topic_tier(repost_candidates)
+        if not repost_candidates:
+            log("WARN", "No candidates passed the topic-tier (news-event) filter; skipping this run.")
             return 0
 
         top_candidate = repost_candidates[0]

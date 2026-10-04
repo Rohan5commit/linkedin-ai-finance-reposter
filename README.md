@@ -1,6 +1,6 @@
 # LinkedIn AI + Finance Auto-Reposter
 
-Python automation that discovers public AI/finance LinkedIn posts and creates a **direct repost** on your profile on a biweekly schedule using GitHub Actions.
+Python automation that discovers public AI/finance LinkedIn posts and creates a **direct repost** on your profile once per month using GitHub Actions.
 
 ## What this repository does
 
@@ -9,6 +9,9 @@ Python automation that discovers public AI/finance LinkedIn posts and creates a 
 - Filters and ranks candidates for topical relevance and recency-style search ranking.
 - Filters out personal career/job-change updates, personal achievement/certificate updates, and promotional non-news posts so reposts stay major-news-focused.
 - Enforces a strict AI/finance-only topic gate (rejects `tech`-only or `general` posts) and blocks market recaps, roundups, and trading-signal/tips content.
+- Requires **English-only** content: non-Latin-script titles, foreign-language giveaway words, and non-English LinkedIn page text are rejected at discovery time and again before publishing.
+- Applies a **news-event tier filter**: candidates must contain a real news-event keyword (announces, raises, acquires, blocks, …); strong-topic posts are only used as a fallback, and the run is skipped if nothing qualifies.
+- Note: an image-only post whose text lives inside the image cannot be language-checked (no OCR); the URL/page-text checks cover captions and linked text only.
 - Enforces a strict direct-repost freshness gate: only candidates with derivable LinkedIn IDs newer than or equal to 7 days (configurable) are eligible.
 - Publishes a **true direct repost** by trying:
   - LinkedIn Posts API (`POST /rest/posts`, `reshareContext.parent`)
@@ -140,8 +143,9 @@ If no NIM key is set, the legacy summary mode uses deterministic local summariza
 Workflow file: `.github/workflows/post.yml`
 
 - Workflow triggers **daily at 09:00 UTC** (`cron: 0 9 * * *`)
-- The Python script then picks **1 random weekday per 2-week (biweekly) window** (deterministic for that window), posting on that weekday — roughly once a week
-- A retry window (default 2 days) allows a run if the selected day was missed and nothing was posted that window yet
+- The Python script then picks **1 random weekday per month window** (deterministic for that window) and posts on that weekday — **one post per month**
+- The first post is gated by `POST_NOT_BEFORE` (currently `2026-10-30`) and fires on that exact day even if it is not the month's selected weekday
+- A retry window (default 2 days) allows a run if the selected day was missed, but retries never cross a month boundary (no double posts per month)
 - A monthly `keepalive.yml` commit prevents GitHub from auto-disabling scheduled workflows after 60 days of repo inactivity
 - Also supports manual run via **workflow_dispatch** (manual runs bypass the random-day gate)
 
@@ -171,9 +175,10 @@ Mode switch:
 - `LINKEDIN_DIRECT_REPOST_ONLY=false`: legacy article-summary posting path
 - Reposts are always published with **no text** — commentary is hardcoded to empty (no env control)
 - `DIRECT_REPOST_ARTICLE_FALLBACK=false`: if the direct repost path cannot publish, the run is skipped instead of posting an article (this repo's workflow sets `false` to guarantee pure text-free reposts)
-- `RANDOMIZE_WEEKLY_RUN_DAYS=true` (default): enforce the 1-random-weekday-per-2-week-window gate on scheduled runs
+- `RANDOMIZE_WEEKLY_RUN_DAYS=true` (default): enforce the 1-random-weekday-per-month-window gate on scheduled runs
 - `RANDOM_SCHEDULE_SEED=<string>`: changes which weekday is selected each window
-- `RANDOM_RETRY_WINDOW_DAYS=2`: retry window after the selected day if nothing was posted
+- `RANDOM_RETRY_WINDOW_DAYS=2`: retry window after the selected day if nothing was posted (retries stop at month boundaries)
+- `POST_NOT_BEFORE=YYYY-MM-DD`: floors the first post; on that exact date the gate fires regardless of the selected weekday (invalid/empty values are ignored with a warning)
 - `POST_WINDOW_MARKER_FILE=.cache/post_window_key`: marker used to prevent duplicate posts within a window
 - `REPOST_HISTORY_FILE=.cache/repost_history.json`: file used for cross-run repost memory
 - `REPOST_HISTORY_MAX_ENTRIES=500`: max parent URNs retained in history
